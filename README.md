@@ -8,11 +8,13 @@
 
 ## 截图
 
-| 首页 | 日程 | 设置 · 模型链 |
-|---|---|---|
-| *(放 screenshot-home.png)* | *(放 screenshot-calendar.png)* | *(放 screenshot-models.png)* |
+| 首页 | 日程本 |
+|---|---|
+| ![首页](docs/screenshots/screenshot-home.png) | ![日程本](docs/screenshots/screenshot-calendar.png) |
 
-> 截图放仓库 `docs/screenshots/`，然后把上面表格里的占位换掉。
+| 设置 · 模型链 | 设置 · QQ 登录 |
+|---|---|
+| ![模型链](docs/screenshots/screenshot-models.png) | ![QQ 登录](docs/screenshots/screenshot-qq.png) |
 
 ---
 
