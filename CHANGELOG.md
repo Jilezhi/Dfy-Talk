@@ -2,6 +2,68 @@
 
 > 版本改动记录。完整功能说明见 README。
 
+## 2.3.5 — 2026-12-06
+
+修「模型配好了，面板却说没填 Key、而且一直离线」。
+
+### 修复
+
+**桥接因 key 落在归档槽位而整体待机**
+
+`_apply_key()` 有个条件：保存 key 时如果 `DEEPSEEK_BASE_URL` 还停在魔搭或本地地址，
+主槽 `DEEPSEEK_API_KEY` 不写，key 只落到归档槽 `CLOUD_API_KEY` / `CLOUD_LXX_WTW`。
+而 `bridge.py` 的启动检查只看主槽，于是判定「配置未完成」直接 `return`。
+
+一个空主槽引出四个症状：
+
+| 表现 | 原因 |
+|---|---|
+| 首页「没填 Key」 | `d.key` 只读主槽 |
+| 状态一直「离线」 | bridge 没跑，`bridge.heartbeat` 不更新 |
+| 模型链全显示「待用」 | bridge 从没成功调过模型，`state/model_active.json` 不存在 |
+| 设置页却能测通、能选 | 模型页扫全部 5 个槽位，任意一个有 `sk-` 就认 |
+
+### 改动
+
+- `bridge.py` 新增 `_cloud_key_ready()`：主槽有值（`sk-` / `ms-` / `ollama`），
+  **或**任一归档槽有 `sk-` / `ms-`，即算配置完成；启动日志分别说明缺什么
+- `app.py` 首页 `d.key` 改用 `_has_key(env, "sk")`，与模型页同一口径（本地 ollama 也算可用）
+- `index.html` 模型链菜单在 `act.name` 为空时插一句说明
+  「桥接还没跑起来，所以没有「在用」标记」
+
+这三处都在主程序 exe 的 hiddenimports 里，**必须换包才生效**，重启旧程序没用。
+
+## 2.3.4 — 2026-12-02
+
+修「装完 QQ 起不来，弹 Cannot find package 'express'」。
+
+### 修复
+
+**安装包内 NapCat 依赖缺失**
+
+源目录 `NapCat.52230.Shell\versions\9.9.33-52230\resources\app\napcat` 里
+`napcat.mjs` 和 `package.json` 都在，**唯独缺 `node_modules`**。
+`NapCatInstaller.exe` 部署完只打印「文件复制完成」，不做校验，所以装出来是坏的也显示成功。
+
+- 从官方 `NapCat.Shell.zip` 补回 653 个条目（66 个依赖包 / 543 个文件），与本机完好版本 `diff` 无差异
+- 打包脚本新增 `check_napcat_payload()`，缺 `express` 直接报错，不再产出坏包
+- 安装器装完自检依赖，缺包时给中文提示「可能被杀毒软件拦截，请加白名单后重跑」
+- `main.py` 的 `ensure_napcat()` 启动前自检，缺依赖时不拉起，避免弹 Electron 英文堆栈
+
+### 修正
+
+**`config` 目录不能整体排除**
+
+原规则把整个 `config` 目录排掉，连两份通用模板一起删了 —— 用户装完 NapCat 没有 OneBot
+配置（3000 / 3001 端口），永远连不上。现在只保留 `onebot11.json` 与 `napcat.json`，
+`webui.json`（WebUI token）、`*_<QQ号>.json`、二维码仍然排除。
+
+### 新增
+
+- 打包脚本支持 `--variant lite|full`、`--dry-run`、`--out`
+  - `lite`：不带 QQ，payload 约 0.61 GB，公开分发
+  - `full`：带已解压 `NapCat*.Shell` + 314 MB 安装包，payload 约 2.09 GB，私域分发
+
 ## 2.3.3 — 2026-11-28
 
 为了能公开上传 GitHub：把 QQ 客户端拆出去，并修掉一批「换台机器就出事」的细节。
