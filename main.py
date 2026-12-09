@@ -696,6 +696,9 @@ def spawn_napcat_plain(agent: Path) -> None:
     if not vbs.is_file() or not bot:
         log("[NapCat] 兜底拉不起来：缺 系统\\隐藏启动NapCat.vbs 或 .env 里的 BOT_QQ")
         return
+    _m = ensure_onebot11(int(bot) if bot.isdigit() else 0)
+    if _m:
+        log("[NapCat] " + _m)
     try:
         subprocess.Popen(
             ["wscript.exe", "//nologo", "//B", str(vbs), bot],
@@ -793,6 +796,14 @@ def ensure_napcat() -> None:
         log("[NapCat] 修法：把 agent\\qq-bridge\\napcat 整个目录加入杀毒软件白名单，"
             "再删掉 _installer\\NapCat*.Shell 重新装一次 QQ")
         return
+    # 拉起之前把 OneBot 的 3000 / 3001 补上。包里没带这份配置，NapCat 初次跑
+    # 给的是空数组 —— 端口永远不监听，桥接就一直 WinError 1225（远程计算机拒绝连接）。
+    _b = (_read_env_simple(Path(state.get("agent") or os.environ.get("DFY_AGENT_DIR")
+                                or os.environ.get("AGENT_DIR") or (HERE / "agent"))
+                            ).get("BOT_QQ") or "").strip()
+    _m = ensure_onebot11(int(_b) if _b.isdigit() else 0)
+    if _m:
+        log("[NapCat] " + _m)
     # 端口还没通，但引导进程已经在起了：正常启动要 10~30 秒才监听 3000，
     # 这一段里绝不能当"没在跑"再拉一次 —— 两个 QQ 抢同一个数据目录会双双卡死，
     # 谁也不监听端口，然后看门狗再来一次，越积越多。
@@ -844,6 +855,24 @@ def napcat_qq_exe() -> Path:
     except OSError:
         pass
     return (base / NAPCAT_QQ_REL).resolve()
+
+
+def ensure_onebot11(bot_qq: int) -> str:
+    """拉起 NapCat 之前补一次 OneBot 网络配置（3000 HTTP / 3001 WS）。
+
+    包里没带这份模板，NapCat 初次运行给的是空数组 —— 端口永远不监听，
+    桥接就一直 WinError 1225（远程计算机拒绝连接）。实现在
+    agent/qq-bridge/napcat_cfg.py，面板的「重新登录」也调同一份，别两边各写一套。
+    """
+    try:
+        agent = Path(state.get("agent") or os.environ.get("DFY_AGENT_DIR")
+                     or os.environ.get("AGENT_DIR") or (HERE / "agent"))
+        sys.path.insert(0, str(agent / "qq-bridge"))
+        import napcat_cfg  # noqa: PLC0415
+        return napcat_cfg.ensure(agent, bot_qq)
+    except Exception as exc:  # noqa: BLE001
+        log(f"[NapCat] 补 OneBot 配置失败：{exc}")
+        return ""
 
 
 def _wmic_processes() -> list[tuple[int, str]]:

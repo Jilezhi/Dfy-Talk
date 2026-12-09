@@ -2810,6 +2810,20 @@ def status():
     }
 
 
+def _nudge_bridge() -> None:
+    """面板刚改完 .env，戳一下桥接让它立刻重读。
+
+    桥接是同一个进程里的线程（main.py 的 start_bridge），所以这里是直接调函数，
+    不是发信号。待机轮询本身 5 秒一次，这里只是把「填完能聊」从 5 秒缩到立刻。
+    """
+    try:
+        sys.path.insert(0, str(AGENT / "qq-bridge"))
+        import bridge  # noqa: PLC0415
+        bridge.refresh_env()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _set_env(name: str, value: str) -> None:
     lines = ENV_PATH.read_text("utf-8").splitlines() if ENV_PATH.exists() else []
     out, found = [], False
@@ -2822,6 +2836,7 @@ def _set_env(name: str, value: str) -> None:
     if not found:
         out.append(f"{name}={value}")
     ENV_PATH.write_text("\n".join(out) + "\n", "utf-8")
+    _nudge_bridge()
 
 
 # ---------------------------------------------------------------- DeepSeek 多 Key
@@ -3859,6 +3874,20 @@ def napcat_start():
     if not boot.exists():
         raise HTTPException(404, "还没装 NapCat：先按「装 QQ」教程跑一遍 agent\\qq-bridge\\napcat\\_installer\\NapCatInstaller.exe")
 
+    # 拉起之前补 OneBot 的 3000 / 3001。包里没带这份配置，NapCat 初次跑给的是
+    # 空数组：端口永远不监听，桥接就一直 WinError 1225，面板一直显示离线。
+    # 装完 QQ 那次是安装器拉的 NapCat，我们插不进去，所以这里补是最后一道。
+    cfg_note = ""
+    try:
+        import napcat_cfg  # noqa: PLC0415
+        _bot = (_read_env().get("BOT_QQ") or "").strip()
+        cfg_note = napcat_cfg.ensure(AGENT, int(_bot) if _bot.isdigit() else 0)
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _done(note: str) -> dict:
+        return {"ok": True, "note": note + ("；" + cfg_note if cfg_note else "")}
+
     # 首选计划任务：RunLevel=Highest，不用 UAC、不留黑框。
     # 任务指的老脚本不在了就先补一个转发，别去改任务（改它要提权）。
     _napcat_task_heal()
@@ -3870,7 +3899,7 @@ def napcat_start():
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if r.returncode == 0:
-                return {"ok": True, "note": "正在启动 NapCat（计划任务，最高权限）"}
+                return _done("正在启动 NapCat（计划任务，最高权限）")
         except Exception:  # noqa: BLE001
             pass
 
@@ -3888,7 +3917,7 @@ def napcat_start():
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return {"ok": True, "note": "已直接启动（不提权）；十几秒后看首页是否在线"}
+            return _done("已直接启动（不提权）；十几秒后看首页是否在线")
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(500, f"启动 NapCat 失败：{exc}") from None
     raise HTTPException(500, "没有可用的计划任务，也找不到静默启动脚本")
@@ -4123,6 +4152,86 @@ def chat_send(body: ChatIn):
     except Exception:  # noqa: BLE001
         pass
     return data
+
+
+# ---------------------------------------------------------------- 看屏幕
+# 主人说「看看我屏幕」时抓一张主屏，直接丢给她自己的多模态模型看。
+# 发行版从桌面版分叉时，这三个函数的**定义**被漏了、调用还在，
+# 表现为 /api/chat/her 一进来就 NameError → 面板里跟她说话恒 500。
+# 补的时候按「只在明确说了才抓」写，别每句话都截屏。
+
+LOOK_HINTS = (
+    "看屏幕", "看下屏幕", "看看屏幕", "看我屏幕", "看我的屏幕", "看看我的屏幕",
+    "看下我屏幕", "看电脑", "看我电脑", "看下电脑", "看看我在干", "看我在干",
+    "看我桌面", "看下桌面", "看看桌面", "屏幕上", "你看到什么", "你看到啥",
+    "截图看", "截个屏", "看看这个界面",
+)
+
+
+def look_intent(text: str) -> bool:
+    """她是不是该看一眼屏幕。只认明确说法，顺带挡掉粘贴进来的大段文本。"""
+    t = (text or "").strip()
+    if not t or len(t) > 80:
+        return False
+    return any(k in t for k in LOOK_HINTS)
+
+
+def _foreground_title() -> str:
+    """前台窗口标题。纯 ctypes，取不到就返回空串，不抛。"""
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        n = int(user32.GetWindowTextLengthW(hwnd))
+        if n <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(hwnd, buf, n + 1)
+        return (buf.value or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _grab_screen_shot(prefix: str = "dfy_look_") -> tuple[str, str]:
+    """抓主屏 → 长边缩到 1568 → 存 data\\state\\<prefix><时间>.png。
+
+    返回 (图片路径, 前台窗口标题)；抓不到就抛，让调用方兜底。
+    缩到 1568 是因为再大对模型没增益，光 base64 就够呛。
+    """
+    from PIL import ImageGrab  # noqa: PLC0415
+
+    img = ImageGrab.grab()                      # 主屏，多屏时只抓主屏
+    w, h = img.size
+    long_edge = max(w, h)
+    if long_edge > 1568:
+        k = 1568.0 / long_edge
+        img = img.resize((max(1, int(w * k)), max(1, int(h * k))))
+    d = DATA / "state"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{prefix}{datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3]}.png"
+    img.save(p, "PNG", optimize=True)
+    return str(p), _foreground_title()
+
+
+def _screen_desc(force: bool = False, describe: bool = False, **_) -> tuple[bool, str]:
+    """她这一轮选择了沉默时的兜底：不调模型，只用本机能拿到的东西说一句人话。
+
+    主人明明让她看屏幕，她闷着不吭声是最差的体验，所以宁可说一句
+    「我看了，你屏幕上开着 XXX」，也别返回空。
+    force / describe 留着跟别的版本对齐：这里每次都现抓，没有缓存。
+    """
+    try:
+        from PIL import ImageGrab  # noqa: PLC0415
+        w, h = ImageGrab.grab().size
+        if w <= 0 or h <= 0:
+            return False, ""
+    except Exception:  # noqa: BLE001
+        return False, ""
+    title = _foreground_title()
+    if title:
+        return True, f"我看了，你屏幕上这会儿开着「{title}」。"
+    return True, "我看了，屏幕抓到了，不过这会儿桌面上没开什么窗口。"
 
 
 # ---------------------------------------------------------------- 面板里跟她说话

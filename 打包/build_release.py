@@ -87,8 +87,10 @@ def main() -> None:
     print("清掉残留 .bak:", removed)
 
     html = (payload / "agent/memory/ui/static/index.html").read_text("utf-8")
+    assets = payload / "agent/memory/ui/static/assets"
     print("校验：群号", "1139501911" in html, "| 源下拉", "updSrcSel" in html,
-          "| 公众号图", (payload / "agent/memory/ui/static/assets/feedback-qr.png").exists())
+          "| QQ群图", (assets / "feedback-qq-group.png").exists(),
+          "| 残留公众号", "公众号" in html or (assets / "feedback-qr.png").exists())
     print(f"总计 {time.time()-t0:.0f}s，目录 {new_dir}")
 
 

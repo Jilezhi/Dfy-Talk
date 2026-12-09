@@ -590,7 +590,9 @@ def run_update(manifest: dict, base: str, auto_restart: bool = False,
                 _set(text=f"正在导入 {name}（{Path(given).stat().st_size/1048576:.1f} MB）")
                 shutil.copy2(given, dest)
             else:
-                download(base + name, dest, on_progress=cb)
+                # 清单里带 url_full 就直接用那个绝对地址：Gitee 免费版单文件 50 MB，
+                # 主程序包 60~70 MB 传不上去，只能从 R2 拿。其余包照旧跟着 base 走。
+                download(pkg.get("url_full") or (base + name), dest, on_progress=cb)
             if _sha(dest) != pkg.get("sha256"):
                 raise RuntimeError(f"{name} 校验对不上，已放弃（这个包不是官方的，或下坏了）")
             done += int(pkg.get("size") or 0)

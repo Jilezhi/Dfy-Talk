@@ -263,6 +263,7 @@ def create_napcat_task(target: Path) -> bool:
         )
         if r.returncode == 0:
             return True
+        why = (r.stderr or r.stdout or b"").decode("gbk", "replace").strip()[:400]
         # XML 被系统挑刺时退回命令行（老版本 Windows 上更宽）
         tr = f'"{wscript}" //nologo //B "{vbs}"'
         r2 = subprocess.run(
@@ -271,7 +272,19 @@ def create_napcat_task(target: Path) -> bool:
             capture_output=True, timeout=40,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        return r2.returncode == 0
+        if r2.returncode == 0:
+            return True
+        why2 = (r2.stderr or r2.stdout or b"").decode("gbk", "replace").strip()[:400]
+        # GUI 安装器没有控制台，失败原因只能落到文件里，不然永远是「装完发现不对劲」
+        try:
+            d = Path(target) / "agent" / "data" / "logs"
+            d.mkdir(parents=True, exist_ok=True)
+            with (d / "install.log").open("a", encoding="utf-8") as f:
+                f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] 计划任务 {NAPCAT_TASK} 创建失败\n"
+                        f"  xml 方式：{why}\n  命令行方式：{why2}\n")
+        except Exception:  # noqa: BLE001
+            pass
+        return False
     except Exception:
         return False
     finally:
@@ -555,13 +568,24 @@ class Wizard(tk.Tk):
 def main():
     if ctypes.windll.shell32.IsUserAnAdmin() == 0:
         try:
-            ctypes.windll.shell32.ShellExecuteW(
+            r = ctypes.windll.shell32.ShellExecuteW(
                 None, "runas", sys.executable,
                 " ".join(f'"{a}"' for a in sys.argv), None, 1,
             )
-            return
+            # > 32 表示提权请求确实发出去了，本进程退出，交给管理员权限那份跑
+            if int(r) > 32:
+                return
         except Exception:
             pass
+        # 走到这儿 = UAC 被点了「否」。照样能装，但两件事会落空，
+        # 必须先说清 —— 不然装完发现 QQ 上不了线，很难自己猜到是这个原因。
+        messagebox.showwarning(
+            "没有管理员权限",
+            "这次会用普通权限安装。程序能装上、也能用，但有两件事做不了：\n\n"
+            "· 建「开机自动登录 QQ」的计划任务（开机要手动拉 QQ）\n"
+            "· 普通权限拉起 QQ 容易崩在 QQNT.dll（error v2:-8）\n\n"
+            "建议：关掉安装器，右键 → 以管理员身份运行，再装一次（会覆盖，"
+            "已经填过的配置和聊天记录不会丢）。")
     Wizard().mainloop()
 
 

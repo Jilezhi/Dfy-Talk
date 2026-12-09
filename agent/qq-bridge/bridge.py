@@ -194,6 +194,22 @@ def load_env() -> dict:
 
 ENV = load_env()
 
+# 待机等待配置时的轮询间隔（秒）。5 秒够快，又不至于把 .env 读爆。
+IDLE_POLL = 5
+
+
+def refresh_env() -> dict:
+    """重读 .env 并更新全局 ENV。
+
+    待机循环和面板保存配置后都会调它：填完最多 5 秒就往下走，不用重启程序。
+    逐个键赋值、不 clear —— ENV 被别的线程按 ENV["..."] 直接下标访问，
+    clear 和 update 之间会有一瞬间是空字典，正好撞上就 KeyError。
+    也因为是原地改，所有持有 ENV 引用的老代码都能看到新值。
+    """
+    for k, v in load_env().items():
+        ENV[k] = v
+    return ENV
+
 USER_DB_DIR = DATA / "user_dbs"
 USER_FACT_DIR = DATA / "user_facts"
 USER_HISTORY_DIR = DATA / "history"
@@ -460,15 +476,33 @@ def _recall_block(user_text: str, scope: str, scope_id: str, person_id: int,
                              context_scope_id=scope_id)
 
 
+# 检索连续超时后先冷却一阵。嵌入模型只有半截（0 字节 .incomplete）时，
+# 每条消息都会白等 MEM_SEARCH_TIMEOUT 才放弃，用户看到的就是「发出去半天没反应」。
+# 用 dict 装是为了不改全局变量、线程里改也安全。
+_RECALL_COOL = {"until": 0.0}
+
+
 async def _recall_async(user_text: str, scope: str, scope_id: str, person_id: int,
                        limit: int, include_faded: bool = False) -> dict:
-    """检索一次。带 rerank 要 7~9 秒，丢线程后至少不卡住别人。"""
+    """检索一次。带 rerank 要 7~9 秒，丢线程后至少不卡住别人。
+
+    超时一次就冷却 5 分钟：那次超时的线程还在后台继续下载模型，冷却期内直接
+    当「没搜到」，先把话回了 —— 总比每次聊天先干等 20 秒强。
+    """
+    if time.time() < _RECALL_COOL["until"]:
+        return {"results": []}
     if _mem_search_in_thread():
         timeout = max(1.0, _num_env(ENV, "MEM_SEARCH_TIMEOUT", 20.0))
-        return await asyncio.wait_for(
-            asyncio.to_thread(_recall_block, user_text, scope, scope_id,
-                              person_id, limit, include_faded),
-            timeout=timeout)
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_recall_block, user_text, scope, scope_id,
+                                  person_id, limit, include_faded),
+                timeout=timeout)
+        except asyncio.TimeoutError:
+            _RECALL_COOL["until"] = time.time() + 300
+            log(f"[recall] 检索 {timeout:.0f} 秒没回来，先冷却 5 分钟不再试 —— "
+                "多半是嵌入模型没下完（agent\\memory\\vector\\models 里只有 .incomplete）")
+            raise
     return _recall_block(user_text, scope, scope_id, person_id, limit, include_faded)
 
 
@@ -2125,13 +2159,35 @@ def _take_mood(uid: int, text: str) -> str:
     return text.strip()
 
 
+def _draw_fail_reply(reason: str) -> str:
+    """画图没成时，替她说一句实话。
+
+    draw_image 失败时返回的那些串本来就是写给模型看的指令（「跟主人说实话」之类），
+    不能直接发给主人；但她自己常会回一句「喏，画好了」—— 图根本没出来，这句更糟。
+    所以按原因给一句能直接发出去的话，宁可老实说没画成。
+    """
+    r = (reason or "").strip()
+    low = r.lower()
+    if "版权" in r or "拒了" in r:
+        return "这张没画成 —— 说是有版权／内容限制，换个说法或者换个题材我再试。"
+    if "没出新图" in r or low.startswith("stale"):
+        return "这次没出来新的图，只翻到了上一张，我不能拿旧的糊弄你。过一会儿再画一次？"
+    if "额度" in r or "余额" in r or "quota" in low or "限流" in r:
+        return "画图的额度这会儿没了，等一阵才能画。"
+    if "超时" in r or "timeout" in low:
+        return "画到一半超时了，图没出来。你再催我一次，我重画。"
+    return "这次真没画成，不是糊弄你 —— 图那边报错了。想要什么再说一遍，我重试。"
+
+
 async def ask_llm(user_text: str, profile: dict, uid: int, shared: str = "",
                   note: str = "", images: list[str] | None = None,
                   scope: str = "owner", scope_id: str = "",
                   person_id: int = 0) -> str:
     env = load_env()  # 每条消息重读一次，改 .env 不用重启
-    key = env.get("DEEPSEEK_API_KEY", "").strip()
-    if not key:
+    # 判「能不能聊」的口径要和 _chat_guarded 一致：模型链里有条目就算配好。
+    # 只认 .env 主槽的话，用户把 key 填在模型链里（发行版的标准做法），
+    # 启动门闸会放行、这里却直接回一句「还没拿到模型 key」—— 面板看着在线，实际在复读。
+    if not _key_ready_in(env):
         return "桥接已经通了，但我还没拿到模型 key，所以现在只会复读。你说的是：" + user_text
 
     if scope == "group":
@@ -3038,6 +3094,8 @@ def delete_note(name: str) -> str:
     except Exception as exc:  # noqa: BLE001
         log(f"[note] 删除失败「{p.stem}」：{exc}")
         return "删的时候出了点问题，没删成"
+    log(f"[note] 删除「{p.stem}」")
+    return f"把笔记「{p.stem}」删掉了"
 
 
 def set_public_identity(args: dict) -> str:
@@ -3069,10 +3127,6 @@ def set_public_identity(args: dict) -> str:
     else:
         how = f"可以说我们是{cur.get('relation')}关系，但不提你的名字"
     return f"记住了：{how}。QQ、电话、住址、工作、身体、钱和聊天内容，还是一个字都不说。"
-    log(f"[note] 删除「{p.stem}」")
-    return f"把笔记「{p.stem}」删掉了"
-
-
 
 
 def format_reminders(uid: int) -> str:
@@ -6956,12 +7010,28 @@ def mark_seen(uid: int, ts: float) -> None:
 
 
 async def fetch_recent(uid: int, count: int = 40) -> list[dict]:
-    res = await onebot_post("get_friend_msg_history",
-                            {"user_id": int(uid), "count": int(count)})
-    if res.get("retcode") != 0:
-        raise RuntimeError(res.get("message") or res.get("wording") or "取历史失败")
-    msgs = (res.get("data") or {}).get("messages") or []
-    return msgs if isinstance(msgs, list) else []
+    """取最近 N 条好友消息（离线补历史用）。
+
+    NapCat 9.9.x 起，get_friend_msg_history 要带上 message_id / message_seq 才认，
+    只给 user_id + count 会回一句「消息undefined不存在」—— 2.3.7 的日志里那些
+    `[catchup] 2441508200 取历史失败: 消息undefined不存在` 就是它。
+    老版本不认这两个字段，所以先按新的问一遍，不成再退回老写法，两种装法都能补齐。
+    """
+    uid, n = int(uid), int(count)
+    last = ""
+    for args in ({"user_id": uid, "message_id": 0, "message_seq": 0, "count": n},
+                 {"user_id": uid, "count": n}):
+        try:
+            res = await onebot_post("get_friend_msg_history", args)
+        except Exception as exc:  # noqa: BLE001
+            last = f"{type(exc).__name__}: {exc}"
+            continue
+        if res.get("retcode") == 0:
+            msgs = (res.get("data") or {}).get("messages") or []
+            return msgs if isinstance(msgs, list) else []
+        last = str(res.get("message") or res.get("wording") or "取历史失败")
+        log(f"[catchup] {uid} 换一种参数再试（{last}）")
+    raise RuntimeError(last or "取历史失败")
 
 
 def pending_tail(msgs: list[dict], uid: int, since: float) -> list[dict]:
@@ -9667,6 +9737,28 @@ async def gpu_tick_loop() -> None:
         await asyncio.sleep(30)
 
 
+def _key_ready_in(env: dict) -> bool:
+    """这份 env 里（或模型链里）有没有一把能用的模型凭据。
+
+    _chat_guarded 实际发请求时，只要 modelchain 有排好的条目就用链上的凭据，
+    根本不看 .env 的主槽。所以「能不能聊」的判断必须跟它一致 —— 以前启动门闸
+    认链、聊天入口只认 .env，结果门闸放行、聊天却回一句「还没拿到模型 key」。
+    env 由调用方传入：ask_llm 每条消息重读 .env，_cloud_key_ready 用启动时的 ENV。
+    """
+    if (env.get("DEEPSEEK_API_KEY") or "").strip():     # 主槽有值（sk- / ms- / ollama 都算）
+        return True
+    for name in ("CLOUD_API_KEY", "CLOUD_LXX_WTW", "DEEPSEEK_CLOUD_API_KEY"):
+        v = (env.get(name) or "").strip()
+        if v.startswith(("sk-", "ms-")) or v == "ollama":
+            return True
+    # 发行版最常见的一种：只在「模型链」里排了接口，没往 .env 塞任何 key。
+    try:
+        import modelchain  # noqa: PLC0415
+        return bool(modelchain.build_lanes(DATA))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _cloud_key_ready() -> bool:
     """是否已有一把可用的模型凭据 —— 启动前的判断用它，别只看一个槽。
 
@@ -9675,20 +9767,7 @@ def _cloud_key_ready() -> bool:
     key 时主槽就是空的，整个桥接会被挂起（面板一直离线、模型链全显示「待用」），
     而面板里其实能测通、能选 —— 自相矛盾。
     """
-    cur = (ENV.get("DEEPSEEK_API_KEY") or "").strip()
-    if cur:                                  # 主槽有值（sk- / ms- / ollama 都算）
-        return True
-    for name in ("CLOUD_API_KEY", "CLOUD_LXX_WTW", "DEEPSEEK_CLOUD_API_KEY"):
-        v = (ENV.get(name) or "").strip()
-        if v.startswith(("sk-", "ms-")) or v == "ollama":
-            return True
-    # 发行版最常见的一种：只在「模型链」里排了接口，没往 .env 塞任何 key。
-    # 以前这种会被门口拦下，面板一直离线、链上全显示「待用」—— 明明能说上话。
-    try:
-        import modelchain  # noqa: PLC0415
-        return bool(modelchain.build_lanes(DATA))
-    except Exception:  # noqa: BLE001
-        return False
+    return _key_ready_in(ENV)
 
 
 def _idle_reason() -> str:
@@ -9709,10 +9788,16 @@ async def main() -> None:
     LOOP = asyncio.get_running_loop()      # 面板线程靠它把任务丢进来
     log(f"大肥鱼 Talk桥接启动 | owner={ENV['OWNER_QQ']} bot={ENV['BOT_QQ']}")
     log(f"记忆库: {'可用' if MEM_OK else '不可用'} | key: {'已配置' if _cloud_key_ready() else '未配置'}")
-    if not ENV["OWNER_QQ"] or not ENV["BOT_QQ"] or not _cloud_key_ready():
+    # 配置没齐就待机**等着**，不要 return。以前是直接退出：用户在面板里填完
+    # 配置，桥接也不会自己起来，必须把整个程序重启一遍 —— 表现出来就是
+    # 「明明配好了，面板还显示离线」，第一次装的人百分之百踩这个坑。
+    # 顺带一个好处：loop 一直活着，面板里跟她说话不会被 503 挡住。
+    waited = 0
+    while not (ENV["OWNER_QQ"] and ENV["BOT_QQ"] and _cloud_key_ready()):
         why = _idle_reason()
-        log(f"[warn] 配置未完成，桥接待机；还差：{why}")
-        log("[warn] 面板 → 设置 → 模型 / QQ 登录 填完就行，不用手改 .env")
+        if waited == 0:
+            log(f"[warn] 配置未完成，桥接待机；还差：{why}")
+            log("[warn] 面板 → 设置 → 模型 / QQ 登录 填完就行，不用手改 .env，也不用重启")
         # 待机也留个痕迹：面板据此显示「等配置」而不是「没启动」，
         # 免得刚装完的人以为程序坏了。
         try:
@@ -9720,7 +9805,15 @@ async def main() -> None:
             (DATA / "bridge.idle").write_text(why or "配置未完成", "utf-8")
         except Exception:  # noqa: BLE001
             pass
-        return
+        await asyncio.sleep(IDLE_POLL)
+        waited += IDLE_POLL
+        refresh_env()
+        now_why = _idle_reason()
+        if now_why != why:
+            log(f"[idle] 还差：{now_why or '（齐了，接着起）'}")
+    if waited:
+        refresh_env()
+        log(f"[idle] 配置齐了（等了 {waited} 秒），继续启动")
     try:
         (DATA / "bridge.idle").unlink(missing_ok=True)
     except Exception:  # noqa: BLE001

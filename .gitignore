@@ -1,0 +1,36 @@
+# 运行时数据（你的聊天记录、记忆、相册）
+agent/data/
+agent/memory/*.md
+agent/qq-bridge/.env
+
+# 大件运行时（安装包里自带，不进仓库）
+agent/qq-bridge/models/
+agent/qq-bridge/asr-runtime/
+agent/qq-bridge/napcat/
+
+# 发布凭据：三家令牌 + 更新签名私钥，绝不能进仓库
+打包/keys/
+
+# 组装产物与构建中间物
+打包/payload/
+打包/payload-lite/
+打包/dist/
+打包/build/
+打包/build_installer/
+输出/
+build/
+
+# 二进制
+大肥鱼 Talk.exe
+*.exe
+
+# 垃圾
+__pycache__/
+*.pyc
+*.bak
+*.bak_*
+*.log
+*.tmp
+
+# 注意：仓库根目录的 dist/ 是在线更新用的清单与补丁包，
+# 必须在版本库里，所以这里没有忽略 dist/。

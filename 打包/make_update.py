@@ -40,6 +40,17 @@ RULES = [
 # 顶层零散文件也一起管
 TOP_FILES = ["VERSION", "大肥鱼 Talk.ico", "隐藏启动NapCat.vbs"]
 EXE_NAME = "大肥鱼 Talk.exe"
+# Gitee 免费仓库单文件上限；超过就得靠 R2 直连或手动传
+GITEE_FILE_LIMIT = 50 * 1024 * 1024
+
+
+def r2_public_base(keys_dir: pathlib.Path) -> str:
+    """R2 的公开访问前缀（keys/r2.json 里的 public_base），读不到就空串。"""
+    try:
+        doc = json.loads((keys_dir / "r2.json").read_text("utf-8"))
+        return (doc.get("public_base") or "").rstrip("/")
+    except Exception:  # noqa: BLE001
+        return ""
 
 # 永远不碰（用户数据 / 大件 / 运行时生成）
 SKIP_DIRS = {"__pycache__", "data", "models", "asr-runtime", "napcat", "logs"}
@@ -67,7 +78,9 @@ def collect(src: pathlib.Path) -> dict[str, dict]:
         rel = p.relative_to(src).as_posix()
         out[rel] = {"sha256": sha256_of(p), "size": p.stat().st_size}
 
-    for rel in TOP_FILES:
+    # exe 也算顶层文件。漏了它 exe_changed 永远是 False，主程序改了也出不出版本，
+    # 客户端靠 need_exe 判断「这次要换主程序、更完要重启」。
+    for rel in [*TOP_FILES, EXE_NAME]:
         add(src / rel)
 
     for rel_dir, suffixes, mode in RULES:
@@ -241,9 +254,20 @@ def main() -> None:
     if (exe_changed or args.force_exe) and exe_rel in files:
         d, s, final = make_zip(out / f"exe-{ver}.zip", src, [exe_rel])
         name = final.name
-        packages.append({"id": "exe", "kind": "exe", "url": name,
-                         "sha256": d, "size": s, "paths": [exe_rel]})
-        print(f"  {name}: {s/1048576:.1f} MB")
+        pkg = {"id": "exe", "kind": "exe", "url": name,
+               "sha256": d, "size": s, "paths": [exe_rel]}
+        # Gitee 免费版单文件上限 50 MB，主程序包 60~70 MB 传不上去（upload_gitee 会跳过它）。
+        # 给这个包一个绝对地址，客户端直接从 R2 拉，不用管 base 是哪个源。
+        if s > GITEE_FILE_LIMIT:
+            base_pub = r2_public_base(keys)
+            if base_pub:
+                pkg["url_full"] = f"{base_pub}/dist/{name}"
+                print(f"  {name}: {s/1048576:.1f} MB 超过 Gitee 单文件上限，"
+                      f"清单里给它单独写了 R2 地址")
+            else:
+                print(f"  [warn] {name} 超过 Gitee 上限，但读不到 r2.json 的 public_base，"
+                      f"这个包只能靠网页手动传或从整包导入")
+        packages.append(pkg)
 
     manifest = {
         "schema": 1,
