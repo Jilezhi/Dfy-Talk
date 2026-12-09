@@ -1,0 +1,258 @@
+{
+ "schema": 1,
+ "channel": "stable",
+ "version": "2.3.8",
+ "build": "2026-12-09",
+ "prev": "2.3.7",
+ "published": "2026-12-09T17:36:56+08:00",
+ "notes": "· 修「面板里跟她说话转半天，最后 500」：从桌面版分叉到发行版时，「看屏幕」那三个函数只留下了调用、没带定义，请求一进来就报 NameError。补回来了 —— 说「你看看我屏幕」也能真的看一眼。\n· 修「配置填好了还是离线，非得把程序重启一次」：桥接以前发现配置不齐就直接退出，面板里保存也拉不起来。现在它会自己等着，填完最多 5 秒自动往上走；保存那一刻还会立刻叫醒它。\n· 修「面板显示在线，她却在复读『我还没拿到模型 key』」：聊天入口只认 .env 的主槽，启动门闸却认模型链，两边判断不一致。现在统一 —— key 只填在模型链里也能正常聊。\n· 修「QQ 登着也连不上，3000/3001 端口从来没监听」：NapCat 第一次跑的 OneBot 配置是空数组，包里又没带模板。现在每次拉起 QQ 之前自动补上 3000(HTTP) / 3001(WS)，改之前留一份 .bak_dfy。\n· 修「发一条消息要等半分钟」：嵌入模型没下完时，每条消息都要白等 20 秒检索超时。现在超时一次就冷却 5 分钟，先把话回了，模型在后台继续下。\n· 修「画图失败整轮崩掉」和「删笔记返回空」：一个是有调用没定义的函数，一个是成功分支漏了 return。\n· 修「装完没有开机自动登录 QQ 的计划任务」：失败原因现在写进 agent\\data\\logs\\install.log；安装时要是点掉了权限确认，安装器会当面说清后果，不再默默装完。\n· 改 main.py / app.py / bridge.py / installer.py；新增 agent\\qq-bridge\\napcat_cfg.py。",
+ "files": {
+  "VERSION": {
+   "sha256": "f0ead8f52488ae2472f88bdf077998a773cb338f0fd124b2a154cde8ccf2a9d9",
+   "size": 13164
+  },
+  "隐藏启动NapCat.vbs": {
+   "sha256": "69af141e395e5e80c28fccdd8ff064d49122e3c2300db19f2ae6d6dd1edf11d0",
+   "size": 2955
+  },
+  "大肥鱼 Talk.exe": {
+   "sha256": "d0be000285b3517e2fd02a6bb098f4ce0442a7162554b333a25303ca0439f19d",
+   "size": 71981448
+  },
+  "agent/memory/chat-facts.md": {
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  "agent/memory/FACT.md": {
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  "agent/memory/ui/app.py": {
+   "sha256": "405f62ed1023c6e9778e1de78ec5e9031f4f1f513c29429108ee9526e88d27da",
+   "size": 217424
+  },
+  "agent/memory/ui/backup.py": {
+   "sha256": "0f4336a39f2eb91408ad9511fa7c55d602801d701481d30ab03631689eed680b",
+   "size": 17823
+  },
+  "agent/memory/ui/mem_eval.py": {
+   "sha256": "cfedad5865b44dda0062f12d0423d257234fb7ffdf0dea4193eb0d74c36ebcea",
+   "size": 13910
+  },
+  "agent/memory/vector/server.py": {
+   "sha256": "b097030c37d8186ed14bf5c63a559178cf9f7193288142d3310528a39dd886f8",
+   "size": 64780
+  },
+  "agent/memory/ui/static/icon.png": {
+   "sha256": "9d905274e4ec90925b389cf91f359d23374d215890bcabfc71ba601c6815d0c9",
+   "size": 481343
+  },
+  "agent/memory/ui/static/index.html": {
+   "sha256": "b2f91f228334a96c6903afecf6b02100467ebe6b21e608ebcf526ee2d3f05f98",
+   "size": 423436
+  },
+  "agent/memory/ui/static/assets/feedback-qq-group.png": {
+   "sha256": "535aea55b73b443a3274cf1fa7dc1f960c4be87eed9c7fc84726bd75c339c1d5",
+   "size": 228928
+  },
+  "agent/memory/ui/static/assets/portrait-default.png": {
+   "sha256": "9366248cc4924774f45a11e5cf656ee94c732a116d46647e8edf184f18c38c7d",
+   "size": 1607429
+  },
+  "agent/memory/ui/static/assets/xiaofeiyu_model.png": {
+   "sha256": "115c861557c99444ca03786ecd843fd6ca58fd8b5a52dbd2298f014916573f1b",
+   "size": 1353764
+  },
+  "agent/qq-bridge/agent_profile.py": {
+   "sha256": "6eac76606df29bd2c3ba3ee023d99a749d7b3cc56349cc01a06688479a53dcf7",
+   "size": 3584
+  },
+  "agent/qq-bridge/asr.py": {
+   "sha256": "6619b5c6251185f6cd2cf7f757e59f821cb542bf6cdf30913c187facfd4fb3ed",
+   "size": 1959
+  },
+  "agent/qq-bridge/bridge.py": {
+   "sha256": "e1ce774c696875298eacc4c537cdb2f81b64252b41d886f8f29a9f19d0ddb2f1",
+   "size": 438091
+  },
+  "agent/qq-bridge/chatgpu.py": {
+   "sha256": "e98dfa070d3b83fe577dc1bef37570d1814f4adb9dbe5df5478e937ac4dd82ef",
+   "size": 6364
+  },
+  "agent/qq-bridge/coreidentity.py": {
+   "sha256": "d20176567d95547e6ae31c5fda6a96a3dd93c3561b4b1e890aaf7eeaa8aa9309",
+   "size": 4062
+  },
+  "agent/qq-bridge/ctxprof.py": {
+   "sha256": "5bd079118de1cd0964a474afc9861cc0315952becee33855020c3266e00e9515",
+   "size": 3202
+  },
+  "agent/qq-bridge/doubao.py": {
+   "sha256": "bcd32ca26013145ac0ea50d385359cab4b6dd23cc5a190be41fb31f0cc49e288",
+   "size": 43253
+  },
+  "agent/qq-bridge/douyin.py": {
+   "sha256": "75bb549f26ba6cb6f3106654cb33afcf9e44abac730ada9498509d6fdf0e864d",
+   "size": 2465
+  },
+  "agent/qq-bridge/draw_prompt.py": {
+   "sha256": "2c644f85d549e652a7709e06aa54024d0041813a35ee1542db62fd938b6b2519",
+   "size": 14231
+  },
+  "agent/qq-bridge/fileread.py": {
+   "sha256": "d47127b0afebfa3dba5c33878787718514a929acfa350343f87e82290d705eea",
+   "size": 12864
+  },
+  "agent/qq-bridge/gpusched.py": {
+   "sha256": "ff672e5a5e78b66bff01bdc4935c66175d0c645e4594b597acff86d03dd7427b",
+   "size": 11232
+  },
+  "agent/qq-bridge/groupids.py": {
+   "sha256": "35513943d9379663bfdbee5596ecbe356bc1372e86f65a72feabbe750075239d",
+   "size": 3087
+  },
+  "agent/qq-bridge/mind.py": {
+   "sha256": "cf6d5a2a15677177287f1a408ad8ef3a759fe5ee3ab46ccbf91d26036625cda9",
+   "size": 28787
+  },
+  "agent/qq-bridge/modelchain.py": {
+   "sha256": "2fca3c757ec2f402d04c0d4554a406940f3b3f2bc51b3592f48f340fe544911e",
+   "size": 10610
+  },
+  "agent/qq-bridge/msquota.py": {
+   "sha256": "8a7129abba4bee99b07ee070949b0b95940f37263d5aeec2e2f6d46fbf4cde29",
+   "size": 11063
+  },
+  "agent/qq-bridge/napcat_cfg.py": {
+   "sha256": "33d922a3d6dbca9b117b39ddd7a115da65a1f433c4243716f4ee7fe08188410d",
+   "size": 4940
+  },
+  "agent/qq-bridge/public_profile.py": {
+   "sha256": "c4b0a7b1cf955e1175ef8e0189aaec6faacd1cabbea3effddcc181115e3f47b7",
+   "size": 3409
+  },
+  "agent/qq-bridge/selfconf.py": {
+   "sha256": "f7ee56129dfd6c18d3f2eacda77858d7b25cae499eb590594682a680a56d4cab",
+   "size": 16129
+  },
+  "agent/qq-bridge/stickers.py": {
+   "sha256": "d63755542045151c062cb61e70dd4005a7bfcbfb4a3368d18aeb5a678fec8a2d",
+   "size": 25831
+  },
+  "agent/qq-bridge/sysload.py": {
+   "sha256": "1b67c583fc4dfc94ef600e3756aa4fdf49d96b0c69752dff728cb39ff2be08e3",
+   "size": 2750
+  },
+  "agent/qq-bridge/tools.py": {
+   "sha256": "fdb6ecc52d47046f34a6644f95952e7c3897ed675a21f8ab6790452057370b99",
+   "size": 37277
+  },
+  "agent/qq-bridge/tts.py": {
+   "sha256": "837fd5fa7f315c843af1a21c6888e671c32623f3303b326d9b13612a37e0f8ac",
+   "size": 19395
+  },
+  "agent/qq-bridge/updater.py": {
+   "sha256": "52b592d876b816352b329d9da0a6a32953e7305086d63b3d50440462415dfd8a",
+   "size": 27244
+  },
+  "agent/qq-bridge/users.py": {
+   "sha256": "aeec13be91bbdf62f7dedb22b52ba5f2617d549a40be587d8861b3ac026a5b6a",
+   "size": 4244
+  },
+  "系统/提示条.ps1": {
+   "sha256": "ace47bf5841088f1cc9f9b5eb3883c38859c36fdf6a34061d3c7392be6f9e1f4",
+   "size": 8651
+  },
+  "系统/隐藏启动NapCat.vbs": {
+   "sha256": "69af141e395e5e80c28fccdd8ff064d49122e3c2300db19f2ae6d6dd1edf11d0",
+   "size": 2955
+  },
+  "资源/大肥鱼 Talk.ico": {
+   "sha256": "bddc422389e0ac10588f9b42b6860a0b944264b24493c862fff1a973e5b8e5be",
+   "size": 205912
+  },
+  "资源/大肥鱼 Talk_旧图标.ico": {
+   "sha256": "7a71b9e9d30d827425ee89edaf0f68db762ae77a12847974c9043d6fa11afe70",
+   "size": 153055
+  }
+ },
+ "removed": [],
+ "packages": [
+  {
+   "id": "core",
+   "kind": "delta",
+   "url": "core-2.3.8-c553f850.zip",
+   "sha256": "c553f85058caf0bf7f59c1a4ef3864e21599aa842e6bede31e74f7740563c9e8",
+   "size": 209023,
+   "paths": [
+    "VERSION",
+    "agent/memory/ui/app.py",
+    "agent/qq-bridge/bridge.py",
+    "agent/qq-bridge/napcat_cfg.py",
+    "agent/qq-bridge/updater.py"
+   ]
+  },
+  {
+   "id": "corefull",
+   "kind": "full",
+   "url": "corefull-2.3.8-867581d1.zip",
+   "sha256": "867581d1fe2c48c4c9380d7205e3fdafe2ed5ae3443ed956408703fffd8c66b4",
+   "size": 4485661,
+   "paths": [
+    "VERSION",
+    "隐藏启动NapCat.vbs",
+    "agent/memory/chat-facts.md",
+    "agent/memory/FACT.md",
+    "agent/memory/ui/app.py",
+    "agent/memory/ui/backup.py",
+    "agent/memory/ui/mem_eval.py",
+    "agent/memory/vector/server.py",
+    "agent/memory/ui/static/icon.png",
+    "agent/memory/ui/static/index.html",
+    "agent/memory/ui/static/assets/feedback-qq-group.png",
+    "agent/memory/ui/static/assets/portrait-default.png",
+    "agent/memory/ui/static/assets/xiaofeiyu_model.png",
+    "agent/qq-bridge/agent_profile.py",
+    "agent/qq-bridge/asr.py",
+    "agent/qq-bridge/bridge.py",
+    "agent/qq-bridge/chatgpu.py",
+    "agent/qq-bridge/coreidentity.py",
+    "agent/qq-bridge/ctxprof.py",
+    "agent/qq-bridge/doubao.py",
+    "agent/qq-bridge/douyin.py",
+    "agent/qq-bridge/draw_prompt.py",
+    "agent/qq-bridge/fileread.py",
+    "agent/qq-bridge/gpusched.py",
+    "agent/qq-bridge/groupids.py",
+    "agent/qq-bridge/mind.py",
+    "agent/qq-bridge/modelchain.py",
+    "agent/qq-bridge/msquota.py",
+    "agent/qq-bridge/napcat_cfg.py",
+    "agent/qq-bridge/public_profile.py",
+    "agent/qq-bridge/selfconf.py",
+    "agent/qq-bridge/stickers.py",
+    "agent/qq-bridge/sysload.py",
+    "agent/qq-bridge/tools.py",
+    "agent/qq-bridge/tts.py",
+    "agent/qq-bridge/updater.py",
+    "agent/qq-bridge/users.py",
+    "系统/提示条.ps1",
+    "系统/隐藏启动NapCat.vbs",
+    "资源/大肥鱼 Talk.ico",
+    "资源/大肥鱼 Talk_旧图标.ico"
+   ]
+  },
+  {
+   "id": "exe",
+   "kind": "exe",
+   "url": "exe-2.3.8-abd4e4a8.zip",
+   "sha256": "abd4e4a8e1a77b0c5d16ae3537ed2e7c755875ba04bdad6f733132add78d0003",
+   "size": 71490260,
+   "paths": [
+    "大肥鱼 Talk.exe"
+   ],
+   "url_full": "https://pub-7c898ba67dcd47faa2241048acefd6e3.r2.dev/dist/exe-2.3.8-abd4e4a8.zip"
+  }
+ ],
+ "sig": "2LxbEhEUAn5oZ5h3J+0O5tkFNfxz2WKQqNLV8yJ208YpCaM9Yl2RNqUCVvXPMSxZ6DFo5w4Z6jj0S9SL2nuoBw=="
+}
